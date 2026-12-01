@@ -123,7 +123,7 @@ class TestIperf3(
         if not object_id:
             object_id = self.device.id
         check = Check.objects.get(check_type=self._IPERF3, object_id=object_id)
-        return check.perform_check(store=False)
+        return check.perform_check()
 
     def _set_auth_expected_calls(self, config):
         password = config[self.org_id]["password"]

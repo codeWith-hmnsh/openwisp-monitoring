@@ -47,6 +47,23 @@ class TestPing(TestDeviceMonitoringMixin, TransactionTestCase):
         for key in self._RTT_KEYS:
             self.assertTrue(result[key] < 1)
 
+    @patch.object(Ping, "_command", return_value=_FPING_REACHABLE)
+    @patch.object(Ping, "store")
+    def test_perform_check_store_argument(self, mocked_store, mocked_command):
+        device = self._create_device(organization=self._create_org())
+        device.management_ip = "127.0.0.1"
+        check = Check(
+            name="Ping check", check_type=self._PING, content_object=device, params={}
+        )
+
+        with self.subTest("store=False does not store the result"):
+            check.perform_check(store=False)
+            mocked_store.assert_not_called()
+
+        with self.subTest("the result is stored by default"):
+            check.perform_check()
+            mocked_store.assert_called_once()
+
     def test_check_ping_params(self):
         device = self._create_device(organization=self._create_org())
         # will ping localhost
