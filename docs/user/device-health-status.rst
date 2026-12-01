@@ -38,6 +38,10 @@ expected range.
 Example: Both :ref:`ping_check` and :ref:`monitoring_data_collected_check`
 are failing for the device.
 
+When a device goes in this status, the WiFi clients are removed from the
+last status data collected from the device, so that the device page does
+not keep showing clients which are not connected anymore.
+
 ``DEACTIVATED``
 ---------------
 

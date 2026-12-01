@@ -569,6 +569,43 @@ class TestDeviceData(MonitoringTestMixin, DeviceMonitoringTestCase):
             dd.refresh_from_db()
             self.assertEqual(json.loads(cache_data), dd.data)
 
+    # Reads the timeseries database right after writing to it,
+    # which is unreliable with UDP writes.
+    @tag("flaky_with_udp_writes")
+    def test_offline_device_clear_wifi_clients(self):
+        dd = self.test_save_data()
+        cache_key = get_device_cache_key(dd, context="current-data")
+        monitoring = DeviceMonitoring.objects.get(device_id=dd.pk)
+
+        def _get_data():
+            # skip the cache to read what is stored in the timeseries database
+            cache.delete(cache_key)
+            stored = DeviceData(pk=dd.pk)
+            return stored.data, stored.data_timestamp
+
+        data, timestamp = _get_data()
+        self.assertTrue(data["interfaces"][0]["wireless"]["clients"])
+
+        with self.subTest("clients are kept when the device is not offline"):
+            with self.captureOnCommitCallbacks(execute=True):
+                monitoring.update_status("problem")
+            data, _ = _get_data()
+            self.assertTrue(data["interfaces"][0]["wireless"]["clients"])
+
+        with self.subTest("clients are removed when the device goes offline"):
+            with self.captureOnCommitCallbacks(execute=True):
+                monitoring.update_status("critical")
+            self.assertEqual(
+                DeviceData(pk=dd.pk).data["interfaces"][0]["wireless"]["clients"], []
+            )
+            data, new_timestamp = _get_data()
+            for interface in data["interfaces"]:
+                if "wireless" in interface:
+                    self.assertEqual(interface["wireless"]["clients"], [])
+            self.assertEqual(data["general"], self._sample_data["general"])
+            # the snapshot keeps the time at which it was measured
+            self.assertEqual(new_timestamp, timestamp)
+
     @patch("openwisp_controller.connection.tasks.logger.info")
     def test_can_be_updated(self, mocked_logger_info):
         device = self._create_device_config()

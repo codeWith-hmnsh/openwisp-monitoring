@@ -5,6 +5,7 @@ from datetime import datetime
 
 import swapper
 from cache_memoize import cache_memoize
+from dateutil.parser import isoparse
 from dateutil.relativedelta import relativedelta
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -260,7 +261,11 @@ class AbstractDeviceData(object):
         """Validates and saves data to Timeseries Database."""
         self.validate_data()
         self._transform_data()
-        time = time or now()
+        self._write_data(time or now())
+        if app_settings.WIFI_SESSIONS_ENABLED:
+            self.save_wifi_clients_and_sessions()
+
+    def _write_data(self, time):
         options = dict(tags={"pk": self.pk}, timestamp=time, retention_policy=SHORT_RP)
         _timeseries_write(name=self.__key, values={"data": self.json()}, **options)
         cache_key = get_device_cache_key(device=self, context="current-data")
@@ -275,8 +280,31 @@ class AbstractDeviceData(object):
             ],
             timeout=CACHE_TIMEOUT,
         )
-        if app_settings.WIFI_SESSIONS_ENABLED:
-            self.save_wifi_clients_and_sessions()
+
+    def clear_wifi_clients(self):
+        """Removes the WiFi clients from the last data snapshot.
+
+        Used when the device goes offline, otherwise its status would keep
+        showing the clients until the snapshot expires. The snapshot keeps
+        the time at which it was measured.
+        """
+        # The cached copy stores the time without microseconds, while the
+        # exact time is needed to overwrite the point in the timeseries DB.
+        q = device_data_query.format(SHORT_RP, self.__key, self.pk)
+        points = timeseries_db.get_list_query(q, precision=None)
+        if not points:
+            return
+        data = json.loads(points[0]["data"])
+        cleared = False
+        for interface in data.get("interfaces", []):
+            wireless = interface.get("wireless") or {}
+            if wireless.get("clients"):
+                wireless["clients"] = []
+                cleared = True
+        if not cleared:
+            return
+        self.data = data
+        self._write_data(isoparse(points[0]["time"]))
 
     def json(self, *args, **kwargs):
         return json.dumps(self.data, *args, **kwargs)
