@@ -85,6 +85,13 @@ class Ping(BaseCheck):
             if store:
                 self.timed_store(result)
             return result
+        result = self._ping(ip, count, interval, bytes_, timeout)
+        if store:
+            self.timed_store(result)
+        return result
+
+    def _ping(self, ip, count, interval, bytes_, timeout):
+        """Pings ``ip`` with fping; ``interval`` and ``timeout`` are in ms."""
         command = [
             "fping",
             "-e",  # show elapsed (round-trip) time of packets
@@ -115,8 +122,6 @@ class Ping(BaseCheck):
             result.update(
                 {"rtt_min": float(min), "rtt_avg": float(avg), "rtt_max": float(max)}
             )
-        if store:
-            self.timed_store(result)
         return result
 
     def store(self, result):
